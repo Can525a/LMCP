@@ -1,0 +1,6 @@
+{
+  "name": "LeadsMar Maritime Compliance Platform",
+  "description": "Cloud-based fleet certificate, statutory survey, dry dock, remark, and compliance management platform for LeadsMar Marine Consultancy Services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
