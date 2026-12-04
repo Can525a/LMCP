@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, FieldLabel, Input, Modal, Panel, Select, Textarea } from './ui/Primitives';
 import { formatDate } from '../lib/utils';
 import { apiRequest } from '../lib/api';
@@ -36,6 +36,9 @@ export const DryDockView: React.FC<DryDockViewProps> = ({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyDock);
   const [saving, setSaving] = useState(false);
+  const [deletingDock, setDeletingDock] = useState<any | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const filtered = dryDocks.filter((d) => d.recordType === tab);
 
@@ -86,6 +89,23 @@ export const DryDockView: React.FC<DryDockViewProps> = ({
       onRefresh();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteDock = async () => {
+    if (!deletingDock) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await apiRequest(`/api/dry-docks/${deletingDock.id}`, {
+        method: 'DELETE',
+      });
+      setDeletingDock(null);
+      onRefresh();
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Failed to delete dry dock record');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -179,10 +199,24 @@ export const DryDockView: React.FC<DryDockViewProps> = ({
                     </td>
                     {canEdit && (
                       <td className="px-4 py-3 text-right">
-                        <Button size="sm" variant="ghost" onClick={() => openEdit(d)}>
-                          <Pencil className="h-3.5 w-3.5" />
-                          Edit
-                        </Button>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => openEdit(d)}>
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeletingDock(d);
+                            }}
+                            aria-label={`Delete dry dock at ${d.shipyard}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                            <span className="text-red-600">Delete</span>
+                          </Button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -299,6 +333,42 @@ export const DryDockView: React.FC<DryDockViewProps> = ({
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={!!deletingDock}
+        onClose={() => setDeletingDock(null)}
+        title="Delete Dry Dock Record"
+        subtitle={deletingDock ? `${deletingDock.vesselName} — ${deletingDock.shipyard}` : ''}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          {deleteError && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {deleteError}
+            </div>
+          )}
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Are you sure you want to permanently delete this{' '}
+            <strong className="text-slate-900 dark:text-slate-100">
+              {deletingDock?.recordType?.toLowerCase()}
+            </strong>{' '}
+            dry dock record at{' '}
+            <strong className="text-slate-900 dark:text-slate-100">
+              {deletingDock?.shipyard}
+            </strong>{' '}
+            ({deletingDock ? `${formatDate(deletingDock.startDate)} – ${formatDate(deletingDock.endDate)}` : ''})?
+          </p>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <Button type="button" variant="outline" onClick={() => setDeletingDock(null)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="danger" disabled={deleting} onClick={handleDeleteDock}>
+              <Trash2 className="h-3.5 w-3.5" />
+              {deleting ? 'Deleting...' : 'Delete Record'}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -143,7 +143,7 @@ export async function getDashboardSummary() {
     };
 
     const remarkCounts = {
-      open: allRemarks.filter((r) => r.status === 'Open').length,
+      open: allRemarks.filter((r) => r.status !== 'Closed').length,
       closed: allRemarks.filter((r) => r.status === 'Closed').length,
     };
 
@@ -241,7 +241,7 @@ export async function listVessels(includeArchived = true) {
       .filter((v) => includeArchived || !v.isArchived)
       .map((v) => {
         const vCerts = allCerts.filter((c) => c.vesselId === v.id && !c.isArchived);
-        const vRemarks = allRemarks.filter((r) => r.vesselId === v.id && r.status === 'Open');
+        const vRemarks = allRemarks.filter((r) => r.vesselId === v.id && r.status !== 'Closed');
         const vSurveys = allSurveys.filter(
           (s) => s.vesselId === v.id && !s.isArchived && s.status !== 'Completed'
         );
@@ -636,18 +636,39 @@ export async function updateDryDock(id: number, data: Partial<typeof dryDocks.$i
   }
 }
 
+export async function deleteDryDock(id: number) {
+  try {
+    const [row] = await db.delete(dryDocks).where(eq(dryDocks.id, id)).returning();
+    return row;
+  } catch (error) {
+    wrapDbError('deleteDryDock', error);
+  }
+}
+
 export async function listRemarks() {
   try {
-    const [allRemarks, allVessels] = await Promise.all([
+    const [allRemarks, allVessels, allCompanies] = await Promise.all([
       db.select().from(remarks).orderBy(desc(remarks.id)),
       db.select().from(vessels),
+      db.select().from(companies),
     ]);
     const vesselMap = new Map(allVessels.map((v) => [v.id, v]));
-    return allRemarks.map((r) => ({
-      ...r,
-      vesselName: vesselMap.get(r.vesselId)?.vesselName || 'Unknown',
-      flagState: vesselMap.get(r.vesselId)?.flagState || '',
-    }));
+    const companyMap = new Map(allCompanies.map((c) => [c.id, c]));
+    return allRemarks.map((r) => {
+      const v = vesselMap.get(r.vesselId);
+      const mgr = v?.managerCompanyId ? companyMap.get(v.managerCompanyId) : null;
+      return {
+        ...r,
+        vesselName: v?.vesselName || 'Unknown',
+        imoNumber: v?.imoNumber || '',
+        callSign: v?.callSign || '',
+        flagState: v?.flagState || '',
+        classificationSociety: v?.classificationSociety || '',
+        gt: v?.gt ?? null,
+        nt: v?.nt ?? null,
+        managerCompanyName: mgr?.companyName || '',
+      };
+    });
   } catch (error) {
     wrapDbError('listRemarks', error);
   }

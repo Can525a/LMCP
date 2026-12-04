@@ -13,6 +13,7 @@ import {
   Plus,
   Printer,
   RotateCcw,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { Button, FieldLabel, Input, Modal, Panel, Select, Textarea } from './ui/Primitives';
@@ -22,6 +23,10 @@ import { getExpiryTier, getFlagTheme } from '../lib/surveyWindow';
 import { exportVesselProfilePdf } from '../lib/pdfReports';
 import { CertificateFormModal } from './CertificateFormModal';
 import { DocumentUploadModal, previewOrDownloadDocument } from './DocumentsView';
+import { DeficiencyModal } from './DeficiencyModal';
+import { DeficiencyPrintModal } from './DeficiencyPrintModal';
+import { ClassificationSocietySelect } from './ClassificationSocietySelect';
+import { ACTIVE_REMARK_STATUSES } from '../lib/deficiencyConstants';
 
 interface VesselProfileViewProps {
   vesselId: number;
@@ -74,6 +79,9 @@ export const VesselProfileView: React.FC<VesselProfileViewProps> = ({
     closingComments: '',
   });
   const [closingRemarkSaving, setClosingRemarkSaving] = useState(false);
+  const [vesselDeficiencyOpen, setVesselDeficiencyOpen] = useState(false);
+  const [editingVesselRemark, setEditingVesselRemark] = useState<any>(null);
+  const [vesselDeficiencyPrintOpen, setVesselDeficiencyPrintOpen] = useState(false);
 
   const isAdmin = userRole === 'Administrator';
   const canManageCerts = userRole === 'Administrator' || userRole === 'Survey Manager';
@@ -118,7 +126,7 @@ export const VesselProfileView: React.FC<VesselProfileViewProps> = ({
   const archivedCerts = (vessel.certificates || []).filter((c: any) => c.isArchived);
   const activeVesselSurveys = (vessel.surveys || []).filter((s: any) => !s.isArchived);
   const archivedVesselSurveys = (vessel.surveys || []).filter((s: any) => s.isArchived);
-  const openVesselRemarks = (vessel.remarks || []).filter((r: any) => r.status === 'Open');
+  const openVesselRemarks = (vessel.remarks || []).filter((r: any) => r.status !== 'Closed');
   const archivedVesselRemarks = (vessel.remarks || []).filter((r: any) => r.status === 'Closed');
 
   const handleReorderCategory = async (categoryKey: string, nextCategoryList: any[]) => {
@@ -530,15 +538,37 @@ export const VesselProfileView: React.FC<VesselProfileViewProps> = ({
           </Button>
         )}
         {activeTab === 'remarks' && (
-          <Button
-            size="sm"
-            variant={showArchivedRemarks ? 'primary' : 'outline'}
-            onClick={() => setShowArchivedRemarks((prev) => !prev)}
-            aria-expanded={showArchivedRemarks}
-          >
-            <Archive className="h-3.5 w-3.5" />
-            Archive ({archivedVesselRemarks.length})
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setVesselDeficiencyPrintOpen(true)}
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print Deficiencies
+            </Button>
+            <Button
+              size="sm"
+              variant={showArchivedRemarks ? 'primary' : 'outline'}
+              onClick={() => setShowArchivedRemarks((prev) => !prev)}
+              aria-expanded={showArchivedRemarks}
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Archive ({archivedVesselRemarks.length})
+            </Button>
+            {canUploadDocs && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingVesselRemark(null);
+                  setVesselDeficiencyOpen(true);
+                }}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Raise Remark / AI
+              </Button>
+            )}
+          </div>
         )}
       </div>
 
@@ -1083,35 +1113,94 @@ export const VesselProfileView: React.FC<VesselProfileViewProps> = ({
                   </tr>
                 ) : (
                   openVesselRemarks.map((r: any) => (
-                    <tr key={r.id}>
-                      <td className="px-4 py-3 font-mono text-xs font-semibold">{r.remarkNo}</td>
-                      <td className="px-4 py-3 text-xs">
-                        <p className="font-medium text-slate-900 dark:text-slate-100">{r.description}</p>
-                        <p className="mt-0.5 text-slate-500">Root Cause: {r.rootCause}</p>
+                    <tr key={r.id} className="align-top">
+                      <td className="px-4 py-3 font-mono text-xs font-semibold">
+                        <div>{r.remarkNo}</div>
+                        <span className="inline-block mt-1 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-white dark:bg-sky-700">
+                          {r.conventionCode || 'ISM'}
+                        </span>
+                        {r.referenceClause && (
+                          <div className="mt-1 text-[11px] font-normal text-slate-500 max-w-[160px]">
+                            {r.referenceClause}
+                          </div>
+                        )}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs tabular-nums">
-                        {formatDate(r.raisedDate)} / Due {formatDate(r.dueDate)}
+                      <td className="px-4 py-3 text-xs space-y-1 max-w-md">
+                        {r.remarkTitle && (
+                          <p className="font-semibold text-slate-900 dark:text-slate-100">
+                            {r.remarkTitle}
+                          </p>
+                        )}
+                        <p className="font-medium text-slate-800 dark:text-slate-200">
+                          {r.auditorRemark || r.ncnDescription || r.description}
+                        </p>
+                        {r.objectiveEvidence && (
+                          <p className="text-slate-500">Evidence: {r.objectiveEvidence}</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs tabular-nums whitespace-nowrap">
+                        <div>{formatDate(r.inspectionDate || r.raisedDate)}</div>
+                        {r.inspectionPort && (
+                          <div className="text-[11px] text-slate-500">{r.inspectionPort}</div>
+                        )}
+                        <div className="text-red-600 dark:text-red-400">
+                          Due {formatDate(r.dueDate)}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-xs font-semibold">
-                        <span className="text-red-600">{r.status}</span>
+                        {canUploadDocs ? (
+                          <select
+                            value={r.status}
+                            onChange={async (e) => {
+                              await apiRequest(`/api/remarks/${r.id}`, {
+                                method: 'PUT',
+                                body: JSON.stringify({ status: e.target.value }),
+                              });
+                              loadVessel();
+                              onFleetRefresh();
+                            }}
+                            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            {ACTIVE_REMARK_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-red-600">{r.status}</span>
+                        )}
                       </td>
                       {canUploadDocs && (
                         <td className="px-4 py-3 text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setRemarkCloseForm({
-                                closureDate: new Date().toISOString().slice(0, 10),
-                                evidence: '',
-                                closingComments: '',
-                              });
-                              setClosingVesselRemark(r);
-                            }}
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                            Close &amp; Archive
-                          </Button>
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setEditingVesselRemark(r);
+                                setVesselDeficiencyOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setRemarkCloseForm({
+                                  closureDate: new Date().toISOString().slice(0, 10),
+                                  evidence: '',
+                                  closingComments: '',
+                                });
+                                setClosingVesselRemark(r);
+                              }}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                              Close &amp; Archive
+                            </Button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -1435,12 +1524,12 @@ export const VesselProfileView: React.FC<VesselProfileViewProps> = ({
               </div>
               <div>
                 <FieldLabel>Class Society</FieldLabel>
-                <Input
+                <ClassificationSocietySelect
                   value={particularsForm.classificationSociety}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     setParticularsForm({
                       ...particularsForm,
-                      classificationSociety: e.target.value,
+                      classificationSociety: val,
                     })
                   }
                 />
@@ -1575,6 +1664,31 @@ export const VesselProfileView: React.FC<VesselProfileViewProps> = ({
           </div>
         </div>
       </Modal>
+
+      <DeficiencyModal
+        open={vesselDeficiencyOpen}
+        onClose={() => {
+          setVesselDeficiencyOpen(false);
+          setEditingVesselRemark(null);
+        }}
+        vessels={allVessels.length > 0 ? allVessels : [vessel]}
+        initialVesselId={vessel.id}
+        editingRemark={editingVesselRemark}
+        suggestedRemarkNo={`RMK-${new Date().getUTCFullYear()}-${String(
+          (vessel.remarks?.length || 0) + 1
+        ).padStart(3, '0')}`}
+        onSaved={() => {
+          loadVessel();
+          onFleetRefresh();
+        }}
+      />
+
+      <DeficiencyPrintModal
+        open={vesselDeficiencyPrintOpen}
+        onClose={() => setVesselDeficiencyPrintOpen(false)}
+        vessel={vessel}
+        remarks={vessel.remarks || []}
+      />
     </div>
   );
 };

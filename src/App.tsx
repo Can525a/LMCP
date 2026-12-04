@@ -2,8 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Anchor,
   Archive,
@@ -14,7 +13,6 @@ import {
   FileSpreadsheet,
   FolderOpen,
   LayoutDashboard,
-  LogOut,
   Menu,
   Moon,
   ShieldCheck,
@@ -26,7 +24,6 @@ import {
 } from 'lucide-react';
 import { auth } from './lib/firebase';
 import { apiRequest, setTokenProvider } from './lib/api';
-import { AuthGate } from './components/AuthGate';
 import { DashboardView } from './components/DashboardView';
 import { VesselsView } from './components/VesselsView';
 import { VesselProfileView } from './components/VesselProfileView';
@@ -82,24 +79,28 @@ export default function App() {
   const [emails, setEmails] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
-  const [sessionTimedOut, setSessionTimedOut] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
 
-  const inactivityTimer = useRef<number | null>(null);
-
-  useEffect(() => {
+  const bootstrapSession = useCallback(async () => {
+    setInitError(null);
     setTokenProvider(async () => {
       if (!auth.currentUser) return null;
       return auth.currentUser.getIdToken();
     });
-
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (!fbUser) {
-        setCurrentUser(null);
-      }
+    try {
+      const res = await apiRequest<{ user: any }>('/api/auth/me');
+      setCurrentUser(res.user);
+    } catch (err: any) {
+      console.error('Failed to initialize workspace session:', err);
+      setInitError(err?.message || 'Unable to connect to workspace');
+    } finally {
       setAuthReady(true);
-    });
-    return () => unsub();
+    }
   }, []);
+
+  useEffect(() => {
+    bootstrapSession();
+  }, [bootstrapSession]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -174,58 +175,6 @@ export default function App() {
     }
   }, [currentUser, loadWorkspaceData]);
 
-  // Session Timeout Monitor (SRS Section 5)
-  useEffect(() => {
-    if (!currentUser) return;
-    const timeoutMs = (currentUser.sessionTimeoutMinutes || 60) * 60 * 1000;
-
-    const resetTimer = () => {
-      if (inactivityTimer.current) window.clearTimeout(inactivityTimer.current);
-      inactivityTimer.current = window.setTimeout(async () => {
-        try {
-          await apiRequest('/api/auth/audit-event', {
-            method: 'POST',
-            body: JSON.stringify({
-              action: 'SESSION_TIMEOUT',
-              details: `Session locked after ${currentUser.sessionTimeoutMinutes || 60}m inactivity`,
-            }),
-          });
-        } catch {
-          // ignore
-        }
-        setSessionTimedOut(true);
-        setCurrentUser(null);
-        await signOut(auth);
-      }, timeoutMs);
-    };
-
-    const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
-    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
-    resetTimer();
-
-    return () => {
-      if (inactivityTimer.current) window.clearTimeout(inactivityTimer.current);
-      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
-    };
-  }, [currentUser]);
-
-  const handleLogout = async () => {
-    try {
-      await apiRequest('/api/auth/audit-event', {
-        method: 'POST',
-        body: JSON.stringify({
-          action: 'LOGOUT',
-          details: `Signed out from compliance workspace`,
-        }),
-      });
-    } catch {
-      // ignore
-    }
-    await signOut(auth);
-    setCurrentUser(null);
-    setSelectedVesselId(null);
-  };
-
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-500">
@@ -236,18 +185,11 @@ export default function App() {
 
   if (!currentUser) {
     return (
-      <div>
-        {sessionTimedOut && (
-          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 text-center text-xs text-amber-900 dark:bg-amber-950/60 dark:border-amber-900 dark:text-amber-200">
-            Your session expired due to inactivity. Please re-authenticate to continue.
-          </div>
-        )}
-        <AuthGate
-          onAuthenticated={(u) => {
-            setSessionTimedOut(false);
-            setCurrentUser(u);
-          }}
-        />
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-50 dark:bg-slate-950 p-6 text-center">
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          {initError || 'Failed to load workspace.'}
+        </p>
+        <Button onClick={bootstrapSession}>Retry</Button>
       </div>
     );
   }
@@ -295,7 +237,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="app-shell-root min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-64 border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 flex flex-col transition-transform duration-200 lg:static lg:translate-x-0 no-print ${
@@ -393,15 +335,6 @@ export default function App() {
             >
               <UserCog className="h-3.5 w-3.5" />
               Edit Profile
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleLogout}
-              className="w-full justify-start text-slate-600 dark:text-slate-400"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Sign Out
             </Button>
           </div>
         </div>

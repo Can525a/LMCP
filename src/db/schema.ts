@@ -145,11 +145,20 @@ export const remarks = pgTable('remarks', {
     .references(() => vessels.id)
     .notNull(),
   remarkNo: text('remark_no').notNull(),
+  remarkTitle: text('remark_title').default(''),
+  conventionCode: text('convention_code').default('ISM'),
+  referenceClause: text('reference_clause').default(''),
+  requiredStandard: text('required_standard').default(''),
+  ncnDescription: text('ncn_description').default(''),
+  objectiveEvidence: text('objective_evidence').default(''),
+  auditorRemark: text('auditor_remark').default(''),
+  inspectionPort: text('inspection_port').default(''),
+  inspectionDate: text('inspection_date').default(''),
   raisedDate: text('raised_date').notNull(),
   description: text('description').notNull(),
   rootCause: text('root_cause').notNull(),
   dueDate: text('due_date').notNull(),
-  status: text('status').notNull().default('Open'), // 'Open' | 'Closed'
+  status: text('status').notNull().default('Open'), // 'Open' | 'Rectified within 30 days' | 'Rectify within 14 days' | 'Rectify before departure' | 'Next Port' | 'Closed'
   closureDate: text('closure_date'),
   evidence: text('evidence'),
   closingComments: text('closing_comments'),

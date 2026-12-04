@@ -122,13 +122,12 @@ export function exportVesselProfilePdf(vessel: any, mode: 'profile' | 'certifica
     if ((vessel.remarks || []).length > 0) {
       autoTable(doc, {
         startY: y,
-        head: [['Remark No', 'Raised', 'Due Date', 'Status', 'Description']],
+        head: [['Remark No', 'Reference', 'Status', 'Auditor Remark']],
         body: vessel.remarks.map((r: any) => [
           r.remarkNo,
-          formatDate(r.raisedDate),
-          formatDate(r.dueDate),
+          [r.conventionCode, r.referenceClause].filter(Boolean).join(' — ') || '—',
           r.status,
-          r.description,
+          r.auditorRemark || r.ncnDescription || r.description,
         ]),
         styles: { fontSize: 7.5, cellPadding: 2 },
         headStyles: { fillColor: [127, 29, 29] },
@@ -137,6 +136,102 @@ export function exportVesselProfilePdf(vessel: any, mode: 'profile' | 'certifica
   }
 
   doc.save(`${vessel.vesselName.replace(/[^a-z0-9]/gi, '_')}_${mode}.pdf`);
+}
+
+export function exportVesselDeficienciesPdf(
+  vesselInfo: {
+    vesselName: string;
+    imoNumber?: string;
+    callSign?: string;
+    managerCompanyName?: string;
+    gt?: number | string | null;
+    nt?: number | string | null;
+    flagState?: string;
+    classificationSociety?: string;
+  },
+  remarksList: any[],
+  inspectionMeta: {
+    inspectionPort?: string;
+    inspectionDate?: string;
+  }
+) {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const portText = inspectionMeta.inspectionPort?.trim() || '—';
+  const dateText = inspectionMeta.inspectionDate?.trim()
+    ? formatDate(inspectionMeta.inspectionDate.trim())
+    : '—';
+
+  addHeader(
+    doc,
+    'INSPECTION DEFICIENCY / REMARK REPORT',
+    `${vesselInfo.vesselName} (IMO ${vesselInfo.imoNumber || '—'})`
+  );
+
+  autoTable(doc, {
+    startY: 38,
+    head: [['Vessel Particulars', 'Details', 'Technical & Inspection Info', 'Details']],
+    body: [
+      [
+        'Vessel Name',
+        vesselInfo.vesselName || '—',
+        'IMO Number',
+        vesselInfo.imoNumber || '—',
+      ],
+      [
+        'Call Sign',
+        vesselInfo.callSign || '—',
+        'Manager Company',
+        vesselInfo.managerCompanyName || '—',
+      ],
+      [
+        'GRT / NT',
+        `GRT: ${vesselInfo.gt ?? '—'}  /  NT: ${vesselInfo.nt ?? '—'}`,
+        'Inspection Port & Date',
+        `${portText}  ·  ${dateText}`,
+      ],
+      [
+        'Flag State',
+        vesselInfo.flagState || '—',
+        'Class Society',
+        vesselInfo.classificationSociety || '—',
+      ],
+    ],
+    styles: { fontSize: 8.5, cellPadding: 2.5 },
+    headStyles: { fillColor: [15, 23, 42] },
+    columnStyles: {
+      0: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 34 },
+      1: { cellWidth: 57 },
+      2: { fontStyle: 'bold', fillColor: [248, 250, 252], cellWidth: 40 },
+      3: { cellWidth: 51 },
+    },
+  });
+
+  const tableStartY = (doc as any).lastAutoTable.finalY + 8;
+
+  autoTable(doc, {
+    startY: tableStartY,
+    head: [['No.', '1 - Auditor Remark', '2 - Reference', '3 - Status']],
+    body:
+      remarksList.length === 0
+        ? [['—', 'No remarks / deficiencies recorded for this selection.', '—', '—']]
+        : remarksList.map((r, idx) => [
+            `${idx + 1}\n${r.remarkNo || ''}`.trim(),
+            r.auditorRemark || r.ncnDescription || r.description || '—',
+            [r.conventionCode, r.referenceClause].filter(Boolean).join('\n') || '—',
+            (r.status || 'Open').toUpperCase(),
+          ]),
+    styles: { fontSize: 8.5, cellPadding: 3, valign: 'top' },
+    headStyles: { fillColor: [30, 41, 59] },
+    columnStyles: {
+      0: { cellWidth: 22, fontStyle: 'bold' },
+      1: { cellWidth: 88 },
+      2: { cellWidth: 42 },
+      3: { cellWidth: 30, fontStyle: 'bold' },
+    },
+  });
+
+  const safeName = (vesselInfo.vesselName || 'vessel').replace(/[^a-z0-9]/gi, '_');
+  doc.save(`${safeName}_Deficiency_Report.pdf`);
 }
 
 export function exportFleetReportPdf(

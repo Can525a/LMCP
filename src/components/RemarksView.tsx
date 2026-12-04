@@ -1,8 +1,18 @@
-import React, { useState } from 'react';
-import { Archive, CheckCircle2, Plus, RotateCcw } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Archive,
+  CheckCircle2,
+  Pencil,
+  Printer,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
 import { Button, FieldLabel, Input, Modal, Panel, Select, Textarea } from './ui/Primitives';
 import { formatDate } from '../lib/utils';
 import { apiRequest } from '../lib/api';
+import { DeficiencyModal } from './DeficiencyModal';
+import { DeficiencyPrintModal } from './DeficiencyPrintModal';
+import { ACTIVE_REMARK_STATUSES } from '../lib/deficiencyConstants';
 
 interface RemarksViewProps {
   remarks: any[];
@@ -20,18 +30,12 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
   onRefresh,
 }) => {
   const [showArchive, setShowArchive] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [vesselFilter, setVesselFilter] = useState<string>('all');
+  const [deficiencyModalOpen, setDeficiencyModalOpen] = useState(false);
+  const [editingRemark, setEditingRemark] = useState<any | null>(null);
+  const [printModalOpen, setPrintModalOpen] = useState(false);
   const [closingRemark, setClosingRemark] = useState<any>(null);
   const [saving, setSaving] = useState(false);
-
-  const [newForm, setNewForm] = useState({
-    vesselId: '',
-    remarkNo: '',
-    raisedDate: new Date().toISOString().slice(0, 10),
-    description: '',
-    rootCause: '',
-    dueDate: '',
-  });
 
   const [closeForm, setCloseForm] = useState({
     closureDate: new Date().toISOString().slice(0, 10),
@@ -39,26 +43,36 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
     closingComments: '',
   });
 
-  const openRemarks = remarks.filter((r) => r.status === 'Open');
-  const archivedRemarks = remarks.filter((r) => r.status === 'Closed');
+  const filteredByVessel = useMemo(() => {
+    if (vesselFilter === 'all') return remarks;
+    return remarks.filter((r) => String(r.vesselId) === String(vesselFilter));
+  }, [remarks, vesselFilter]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await apiRequest('/api/remarks', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...newForm,
-          vesselId: Number(newForm.vesselId),
-        }),
-      });
-      setCreateOpen(false);
-      onRefresh();
-    } finally {
-      setSaving(false);
+  const openRemarks = filteredByVessel.filter((r) => r.status !== 'Closed');
+  const archivedRemarks = filteredByVessel.filter((r) => r.status === 'Closed');
+
+  const activeVessels = vessels.filter((v) => !v.isArchived);
+
+  const printTargetVessel = useMemo(() => {
+    if (vesselFilter !== 'all') {
+      return vessels.find((v) => String(v.id) === String(vesselFilter)) || null;
     }
-  };
+    const firstWithRemarks = openRemarks[0]?.vesselId || filteredByVessel[0]?.vesselId;
+    if (firstWithRemarks) {
+      return vessels.find((v) => v.id === firstWithRemarks) || null;
+    }
+    return activeVessels[0] || vessels[0] || null;
+  }, [vesselFilter, vessels, openRemarks, filteredByVessel, activeVessels]);
+
+  const printTargetRemarks = useMemo(() => {
+    if (!printTargetVessel) return [];
+    return remarks.filter((r) => r.vesselId === printTargetVessel.id);
+  }, [remarks, printTargetVessel]);
+
+  const suggestedRemarkNo = `RMK-${new Date().getUTCFullYear()}-${String(remarks.length + 1).padStart(
+    3,
+    '0'
+  )}`;
 
   const handleCloseRemark = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,24 +108,60 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
     onRefresh();
   };
 
+  const handleQuickStatusChange = async (remarkId: number, status: string) => {
+    await apiRequest(`/api/remarks/${remarkId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    });
+    onRefresh();
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-          <button
-            type="button"
-            onClick={() => setShowArchive(false)}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-              !showArchive
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
-            }`}
-          >
-            Open Remarks ({openRemarks.length})
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setShowArchive(false)}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                !showArchive
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+              }`}
+            >
+              Open Deficiencies ({openRemarks.length})
+            </button>
+          </div>
+
+          <div className="w-52">
+            <Select
+              value={vesselFilter}
+              onChange={(e) => setVesselFilter(e.target.value)}
+              aria-label="Filter remarks by vessel"
+            >
+              <option value="all">All Vessels</option>
+              {vessels.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.vesselName}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {printTargetVessel && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPrintModalOpen(true)}
+            >
+              <Printer className="h-4 w-4" />
+              Print Deficiency Report
+            </Button>
+          )}
+
           <Button
             type="button"
             variant={showArchive ? 'primary' : 'outline'}
@@ -125,23 +175,12 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
           {canEdit && (
             <Button
               onClick={() => {
-                const first = vessels.find((v) => !v.isArchived);
-                setNewForm({
-                  vesselId: first ? String(first.id) : '',
-                  remarkNo: `RMK-${new Date().getUTCFullYear()}-${String(remarks.length + 1).padStart(
-                    3,
-                    '0'
-                  )}`,
-                  raisedDate: new Date().toISOString().slice(0, 10),
-                  description: '',
-                  rootCause: '',
-                  dueDate: '',
-                });
-                setCreateOpen(true);
+                setEditingRemark(null);
+                setDeficiencyModalOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" />
-              Raise Remark
+              <Sparkles className="h-4 w-4" />
+              Raise Remark / AI
             </Button>
           )}
         </div>
@@ -168,7 +207,7 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
                 <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/60">
                   <th className="px-4 py-3">Remark No.</th>
                   <th className="px-4 py-3">Vessel</th>
-                  <th className="px-4 py-3">Description &amp; Root Cause</th>
+                  <th className="px-4 py-3">Reference &amp; Deficiency</th>
                   <th className="px-4 py-3">Closure Date</th>
                   <th className="px-4 py-3">Evidence &amp; Closing Comments</th>
                   {canEdit && <th className="px-4 py-3 text-right">Action</th>}
@@ -185,7 +224,10 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
                   archivedRemarks.map((r) => (
                     <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/35">
                       <td className="px-4 py-3 font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {r.remarkNo}
+                        <div>{r.remarkNo}</div>
+                        <span className="inline-block mt-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {r.conventionCode || 'ISM'}
+                        </span>
                       </td>
                       <td className="px-4 py-3">
                         <button
@@ -197,10 +239,17 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
                         </button>
                       </td>
                       <td className="px-4 py-3 max-w-md">
-                        <p className="font-medium text-slate-900 dark:text-slate-100 text-sm">
-                          {r.description}
+                        {r.remarkTitle && (
+                          <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm">
+                            {r.remarkTitle}
+                          </p>
+                        )}
+                        <p className="font-medium text-slate-800 dark:text-slate-200">
+                          {r.auditorRemark || r.ncnDescription || r.description}
                         </p>
-                        <p className="mt-1 text-slate-500">Root Cause: {r.rootCause}</p>
+                        {r.referenceClause && (
+                          <p className="mt-1 text-slate-500">Ref: {r.referenceClause}</p>
+                        )}
                       </td>
                       <td className="px-4 py-3 font-mono tabular-nums">
                         {formatDate(r.closureDate)}
@@ -236,12 +285,12 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-950/60">
-                  <th className="px-4 py-3">Remark No.</th>
-                  <th className="px-4 py-3">Vessel</th>
-                  <th className="px-4 py-3">Description &amp; Root Cause</th>
-                  <th className="px-4 py-3">Raised / Due Date</th>
+                  <th className="px-4 py-3">Remark No. &amp; Ref</th>
+                  <th className="px-4 py-3">Vessel &amp; Port</th>
+                  <th className="px-4 py-3">Deficiency / Auditor Remark</th>
+                  <th className="px-4 py-3">Inspection / Due Date</th>
                   <th className="px-4 py-3">Status</th>
-                  {canEdit && <th className="px-4 py-3 text-right">Action</th>}
+                  {canEdit && <th className="px-4 py-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -253,51 +302,108 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
                   </tr>
                 ) : (
                   openRemarks.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/35">
-                      <td className="px-4 py-3 font-mono font-semibold text-slate-900 dark:text-slate-100">
-                        {r.remarkNo}
+                    <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/35 align-top">
+                      <td className="px-4 py-3">
+                        <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                          {r.remarkNo}
+                        </div>
+                        <span className="inline-block mt-1 rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-white dark:bg-sky-700">
+                          {r.conventionCode || 'ISM'}
+                        </span>
+                        {r.referenceClause && (
+                          <div className="mt-1 text-[11px] text-slate-500 max-w-[160px]">
+                            {r.referenceClause}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <button
                           type="button"
                           onClick={() => onSelectVessel(r.vesselId)}
-                          className="font-medium text-slate-900 hover:underline dark:text-slate-100 cursor-pointer"
+                          className="font-medium text-slate-900 hover:underline dark:text-slate-100 cursor-pointer text-left"
                         >
                           {r.vesselName}
                         </button>
+                        {r.inspectionPort && (
+                          <div className="mt-1 text-[11px] text-slate-500">
+                            Port: {r.inspectionPort}
+                          </div>
+                        )}
                       </td>
-                      <td className="px-4 py-3 max-w-md">
-                        <p className="font-medium text-slate-900 dark:text-slate-100 text-sm">
-                          {r.description}
+                      <td className="px-4 py-3 max-w-md space-y-1">
+                        {r.remarkTitle && (
+                          <p className="font-semibold text-slate-900 dark:text-slate-100 text-sm">
+                            {r.remarkTitle}
+                          </p>
+                        )}
+                        <p className="text-slate-800 dark:text-slate-200">
+                          {r.auditorRemark || r.ncnDescription || r.description}
                         </p>
-                        <p className="mt-1 text-slate-500">Root Cause: {r.rootCause}</p>
+                        {r.objectiveEvidence && (
+                          <p className="text-[11px] text-slate-500">
+                            <span className="font-medium text-slate-600 dark:text-slate-400">
+                              Evidence:
+                            </span>{' '}
+                            {r.objectiveEvidence}
+                          </p>
+                        )}
                       </td>
-                      <td className="px-4 py-3 font-mono tabular-nums">
-                        <div>Raised: {formatDate(r.raisedDate)}</div>
+                      <td className="px-4 py-3 font-mono tabular-nums whitespace-nowrap">
+                        <div>Date: {formatDate(r.inspectionDate || r.raisedDate)}</div>
                         <div className="font-semibold text-red-600 dark:text-red-400">
                           Due: {formatDate(r.dueDate)}
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="font-semibold text-red-600 dark:text-red-400">Open</span>
+                        {canEdit ? (
+                          <select
+                            value={r.status}
+                            onChange={(e) => handleQuickStatusChange(r.id, e.target.value)}
+                            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                            aria-label={`Status for ${r.remarkNo}`}
+                          >
+                            {ACTIVE_REMARK_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="font-semibold text-red-600 dark:text-red-400">
+                            {r.status}
+                          </span>
+                        )}
                       </td>
                       {canEdit && (
                         <td className="px-4 py-3 text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setCloseForm({
-                                closureDate: new Date().toISOString().slice(0, 10),
-                                evidence: '',
-                                closingComments: '',
-                              });
-                              setClosingRemark(r);
-                            }}
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                            Close &amp; Archive
-                          </Button>
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setEditingRemark(r);
+                                setDeficiencyModalOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setCloseForm({
+                                  closureDate: new Date().toISOString().slice(0, 10),
+                                  evidence: '',
+                                  closingComments: '',
+                                });
+                                setClosingRemark(r);
+                              }}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                              Close &amp; Archive
+                            </Button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -309,85 +415,25 @@ export const RemarksView: React.FC<RemarksViewProps> = ({
         </Panel>
       )}
 
-      <Modal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="Raise Vessel Remark / Deficiency"
-      >
-        <form onSubmit={handleCreate} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <FieldLabel required>Vessel</FieldLabel>
-              <Select
-                required
-                value={newForm.vesselId}
-                onChange={(e) => setNewForm({ ...newForm, vesselId: e.target.value })}
-              >
-                <option value="">Select Vessel...</option>
-                {vessels
-                  .filter((v) => !v.isArchived)
-                  .map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.vesselName}
-                    </option>
-                  ))}
-              </Select>
-            </div>
-            <div>
-              <FieldLabel required>Remark No.</FieldLabel>
-              <Input
-                required
-                value={newForm.remarkNo}
-                onChange={(e) => setNewForm({ ...newForm, remarkNo: e.target.value })}
-              />
-            </div>
-            <div>
-              <FieldLabel required>Raised Date</FieldLabel>
-              <Input
-                type="date"
-                required
-                value={newForm.raisedDate}
-                onChange={(e) => setNewForm({ ...newForm, raisedDate: e.target.value })}
-              />
-            </div>
-            <div>
-              <FieldLabel required>Due Date</FieldLabel>
-              <Input
-                type="date"
-                required
-                value={newForm.dueDate}
-                onChange={(e) => setNewForm({ ...newForm, dueDate: e.target.value })}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <FieldLabel required>Description</FieldLabel>
-              <Textarea
-                rows={2}
-                required
-                value={newForm.description}
-                onChange={(e) => setNewForm({ ...newForm, description: e.target.value })}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <FieldLabel required>Root Cause</FieldLabel>
-              <Textarea
-                rows={2}
-                required
-                value={newForm.rootCause}
-                onChange={(e) => setNewForm({ ...newForm, rootCause: e.target.value })}
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? 'Saving...' : 'Save Remark'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <DeficiencyModal
+        open={deficiencyModalOpen}
+        onClose={() => {
+          setDeficiencyModalOpen(false);
+          setEditingRemark(null);
+        }}
+        vessels={vessels}
+        initialVesselId={vesselFilter !== 'all' ? vesselFilter : undefined}
+        editingRemark={editingRemark}
+        suggestedRemarkNo={suggestedRemarkNo}
+        onSaved={onRefresh}
+      />
+
+      <DeficiencyPrintModal
+        open={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        vessel={printTargetVessel}
+        remarks={printTargetRemarks}
+      />
 
       <Modal
         open={Boolean(closingRemark)}

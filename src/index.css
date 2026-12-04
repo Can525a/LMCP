@@ -29,4 +29,23 @@
     background: #ffffff !important;
     color: #0f172a !important;
   }
+  body.printing-deficiency-sheet .app-shell-root {
+    display: none !important;
+  }
+  body.printing-deficiency-sheet .deficiency-print-overlay {
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+  body.printing-deficiency-sheet .deficiency-print-modal-chrome {
+    display: none !important;
+  }
+  body.printing-deficiency-sheet .deficiency-print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
 }

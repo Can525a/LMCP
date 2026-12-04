@@ -17,6 +17,8 @@ import {
   streamGcsDocumentToResponse,
   uploadFileToGcs,
 } from './src/lib/gcs.ts';
+import { generateMaritimeDeficiency } from './src/lib/gemini.ts';
+import { ACTIVE_REMARK_STATUSES } from './src/lib/deficiencyConstants.ts';
 import {
   createCertificate,
   createCompany,
@@ -28,6 +30,7 @@ import {
   createSurvey,
   createVessel,
   deleteCompany,
+  deleteDryDock,
   deleteVessel,
   getCalendarEvents,
   getDashboardSummary,
@@ -919,6 +922,31 @@ async function startServer() {
     }
   );
 
+  app.delete(
+    '/api/dry-docks/:id',
+    requireAuth,
+    requireRole(['Administrator', 'Survey Manager']),
+    async (req: AuthRequest, res) => {
+      try {
+        const id = parseNumericId(req.params.id);
+        if (!id) return res.status(400).json({ error: 'Invalid dry dock ID' });
+        const deleted = await deleteDryDock(id);
+        if (!deleted) return res.status(404).json({ error: 'Dry dock record not found' });
+        await logActivity({
+          userId: req.dbUser!.id,
+          userEmail: req.dbUser!.email,
+          action: 'DRYDOCK_DELETED',
+          entityType: 'DryDock',
+          entityId: deleted.id,
+          details: `Deleted ${deleted.recordType} dry dock at ${deleted.shipyard}`,
+        });
+        res.json({ deleted });
+      } catch (err: any) {
+        res.status(500).json({ error: err.message || 'Failed to delete dry dock entry' });
+      }
+    }
+  );
+
   // Remarks
   app.get('/api/remarks', requireAuth, async (_req: AuthRequest, res) => {
     try {
@@ -931,6 +959,40 @@ async function startServer() {
   });
 
   app.post(
+    '/api/remarks/generate-deficiency',
+    requireAuth,
+    requireRole(['Administrator', 'Survey Manager', 'Surveyor']),
+    async (req: AuthRequest, res) => {
+      try {
+        const b = req.body || {};
+        const notes = typeof b.notes === 'string' ? b.notes.trim() : '';
+        if (!notes) {
+          return res.status(400).json({ error: 'Please write remark notes before generating with Gemini' });
+        }
+        const generated = await generateMaritimeDeficiency({
+          notes,
+          selectedConvention: typeof b.selectedConvention === 'string' ? b.selectedConvention : undefined,
+          existingReference: typeof b.existingReference === 'string' ? b.existingReference : undefined,
+          vesselName: typeof b.vesselName === 'string' ? b.vesselName : undefined,
+          vesselType: typeof b.vesselType === 'string' ? b.vesselType : undefined,
+          flagState: typeof b.flagState === 'string' ? b.flagState : undefined,
+        });
+        await logActivity({
+          userId: req.dbUser!.id,
+          userEmail: req.dbUser!.email,
+          action: 'REMARK_AI_DRAFTED',
+          entityType: 'Remark',
+          details: `Generated structured ${generated.detectedConvention} deficiency draft (${generated.remarkTitle})`,
+        });
+        res.json(generated);
+      } catch (err: any) {
+        console.error('Gemini deficiency generation error:', err);
+        res.status(500).json({ error: err.message || 'Failed to generate deficiency with Gemini' });
+      }
+    }
+  );
+
+  app.post(
     '/api/remarks',
     requireAuth,
     requireRole(['Administrator', 'Survey Manager', 'Surveyor']),
@@ -938,17 +1000,41 @@ async function startServer() {
       try {
         const b = req.body || {};
         const vesselId = Number(b.vesselId);
-        if (!vesselId || !b.remarkNo || !b.description || !b.dueDate) {
+        const remarkTitle = typeof b.remarkTitle === 'string' ? b.remarkTitle.trim() : '';
+        const ncnDescription = typeof b.ncnDescription === 'string' ? b.ncnDescription.trim() : '';
+        const auditorRemark = typeof b.auditorRemark === 'string' ? b.auditorRemark.trim() : '';
+        const fallbackDescription =
+          typeof b.description === 'string' && b.description.trim()
+            ? b.description.trim()
+            : ncnDescription || auditorRemark || remarkTitle;
+
+        if (!vesselId || !b.remarkNo || !fallbackDescription || !b.dueDate) {
           return res.status(400).json({ error: 'Missing required remark fields' });
         }
+
+        const allowedStatuses = new Set<string>([...ACTIVE_REMARK_STATUSES, 'Closed']);
+        const requestedStatus = typeof b.status === 'string' && allowedStatuses.has(b.status) ? b.status : 'Open';
+
         const created = await createRemark({
           vesselId,
           remarkNo: String(b.remarkNo),
+          remarkTitle,
+          conventionCode: typeof b.conventionCode === 'string' && b.conventionCode.trim() ? b.conventionCode.trim() : 'ISM',
+          referenceClause: typeof b.referenceClause === 'string' ? b.referenceClause.trim() : '',
+          requiredStandard: typeof b.requiredStandard === 'string' ? b.requiredStandard.trim() : '',
+          ncnDescription,
+          objectiveEvidence: typeof b.objectiveEvidence === 'string' ? b.objectiveEvidence.trim() : '',
+          auditorRemark,
+          inspectionPort: typeof b.inspectionPort === 'string' ? b.inspectionPort.trim() : '',
+          inspectionDate:
+            typeof b.inspectionDate === 'string' && b.inspectionDate.trim()
+              ? b.inspectionDate.trim()
+              : String(b.raisedDate || new Date().toISOString().slice(0, 10)),
           raisedDate: String(b.raisedDate || new Date().toISOString().slice(0, 10)),
-          description: String(b.description),
-          rootCause: String(b.rootCause || ''),
+          description: fallbackDescription,
+          rootCause: typeof b.rootCause === 'string' ? b.rootCause : '',
           dueDate: String(b.dueDate),
-          status: 'Open',
+          status: requestedStatus,
         });
         await logActivity({
           userId: req.dbUser!.id,
@@ -956,7 +1042,7 @@ async function startServer() {
           action: 'REMARK_RAISED',
           entityType: 'Remark',
           entityId: created.id,
-          details: `Raised remark ${created.remarkNo}`,
+          details: `Raised remark ${created.remarkNo}${remarkTitle ? ` (${remarkTitle})` : ''}`,
         });
         res.status(201).json(created);
       } catch (err: any) {
@@ -974,11 +1060,25 @@ async function startServer() {
         const id = parseNumericId(req.params.id);
         if (!id) return res.status(400).json({ error: 'Invalid remark ID' });
         const b = req.body || {};
+        const allowedStatuses = new Set<string>([...ACTIVE_REMARK_STATUSES, 'Closed']);
+        const nextStatus =
+          typeof b.status === 'string' && allowedStatuses.has(b.status) ? b.status : undefined;
+
         const updated = await updateRemark(id, {
+          remarkTitle: b.remarkTitle !== undefined ? String(b.remarkTitle) : undefined,
+          conventionCode: b.conventionCode !== undefined ? String(b.conventionCode) : undefined,
+          referenceClause: b.referenceClause !== undefined ? String(b.referenceClause) : undefined,
+          requiredStandard: b.requiredStandard !== undefined ? String(b.requiredStandard) : undefined,
+          ncnDescription: b.ncnDescription !== undefined ? String(b.ncnDescription) : undefined,
+          objectiveEvidence: b.objectiveEvidence !== undefined ? String(b.objectiveEvidence) : undefined,
+          auditorRemark: b.auditorRemark !== undefined ? String(b.auditorRemark) : undefined,
+          inspectionPort: b.inspectionPort !== undefined ? String(b.inspectionPort) : undefined,
+          inspectionDate: b.inspectionDate !== undefined ? String(b.inspectionDate) : undefined,
+          raisedDate: b.raisedDate ? String(b.raisedDate) : undefined,
           description: b.description !== undefined ? String(b.description) : undefined,
           rootCause: b.rootCause !== undefined ? String(b.rootCause) : undefined,
           dueDate: b.dueDate ? String(b.dueDate) : undefined,
-          status: b.status === 'Closed' ? 'Closed' : b.status === 'Open' ? 'Open' : undefined,
+          status: nextStatus,
           closureDate: b.closureDate !== undefined ? (b.closureDate ? String(b.closureDate) : null) : undefined,
           evidence: b.evidence !== undefined ? (b.evidence ? String(b.evidence) : null) : undefined,
           closingComments:

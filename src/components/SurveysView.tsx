@@ -4,6 +4,7 @@ import { Button, FieldLabel, Input, Modal, Panel, Select, Textarea } from './ui/
 import { formatDate } from '../lib/utils';
 import { getFlagTheme } from '../lib/surveyWindow';
 import { apiRequest } from '../lib/api';
+import { ClassificationSocietySelect } from './ClassificationSocietySelect';
 
 interface SurveysViewProps {
   surveys: any[];
@@ -461,10 +462,10 @@ export const SurveysView: React.FC<SurveysViewProps> = ({
             </div>
             <div>
               <FieldLabel required>Classification Society</FieldLabel>
-              <Input
+              <ClassificationSocietySelect
                 required
                 value={form.classificationSociety}
-                onChange={(e) => setForm({ ...form, classificationSociety: e.target.value })}
+                onChange={(val) => setForm({ ...form, classificationSociety: val })}
               />
             </div>
             <div>

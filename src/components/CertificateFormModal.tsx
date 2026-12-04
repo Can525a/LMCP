@@ -3,6 +3,7 @@ import { Button, FieldLabel, Input, Modal, Select, Textarea } from './ui/Primiti
 import { calculateSurveyWindow } from '../lib/surveyWindow';
 import { formatDate } from '../lib/utils';
 import { apiRequest } from '../lib/api';
+import { ClassificationSocietySelect } from './ClassificationSocietySelect';
 
 interface CertificateFormModalProps {
   open: boolean;
@@ -229,10 +230,10 @@ export const CertificateFormModal: React.FC<CertificateFormModalProps> = ({
 
           <div>
             <FieldLabel required>Classification Society</FieldLabel>
-            <Input
+            <ClassificationSocietySelect
               required
               value={classificationSociety}
-              onChange={(e) => setClassificationSociety(e.target.value)}
+              onChange={setClassificationSociety}
             />
           </div>
           <div>

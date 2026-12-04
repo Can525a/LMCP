@@ -3,6 +3,7 @@ import { Plus, Search, Ship, Trash2, ChevronRight } from 'lucide-react';
 import { Button, FieldLabel, Input, Modal, Panel, Select } from './ui/Primitives';
 import { getFlagTheme } from '../lib/surveyWindow';
 import { apiRequest } from '../lib/api';
+import { ClassificationSocietySelect } from './ClassificationSocietySelect';
 
 interface VesselsViewProps {
   vessels: any[];
@@ -376,18 +377,11 @@ export const VesselsView: React.FC<VesselsViewProps> = ({
               </div>
               <div>
                 <FieldLabel required>Classification Society</FieldLabel>
-                <Select
+                <ClassificationSocietySelect
+                  required
                   value={form.classificationSociety}
-                  onChange={(e) => setForm({ ...form, classificationSociety: e.target.value })}
-                >
-                  <option value="ABS">ABS</option>
-                  <option value="DNV">DNV</option>
-                  <option value="Lloyd's Register">Lloyd's Register</option>
-                  <option value="ClassNK">ClassNK</option>
-                  <option value="Bureau Veritas">Bureau Veritas</option>
-                  <option value="RINA">RINA</option>
-                  <option value="Türk Loydu">Türk Loydu</option>
-                </Select>
+                  onChange={(val) => setForm({ ...form, classificationSociety: val })}
+                />
               </div>
               <div>
                 <FieldLabel required>Vessel Type</FieldLabel>
