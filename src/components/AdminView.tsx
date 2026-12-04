@@ -28,7 +28,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     email: '',
     username: '',
     fullName: '',
-    role: 'Surveyor',
+    role: 'Administrator',
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +43,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         body: JSON.stringify(form),
       });
       setInviteOpen(false);
-      setForm({ email: '', username: '', fullName: '', role: 'Surveyor' });
+      setForm({ email: '', username: '', fullName: '', role: 'Administrator' });
       onRefresh();
     } catch (err: any) {
       setError(err?.message || 'Failed to provision user');

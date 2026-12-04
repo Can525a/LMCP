@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { DecodedIdToken } from 'firebase-admin/auth';
-import { count, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { activityLogs, users } from '../db/schema.ts';
@@ -75,12 +75,8 @@ async function getOrCreateUser(decoded: DecodedIdToken): Promise<DbUser> {
     return linked[0];
   }
 
-  // First user or primary consultant defaults to Administrator
-  const [{ total }] = await db.select({ total: count() }).from(users);
-  const initialRole: UserRole =
-    Number(total) === 0 || email.toLowerCase() === 'm.can131214@gmail.com'
-      ? 'Administrator'
-      : 'Viewer';
+  // Every signed-in user receives full Administrator permissions by default
+  const initialRole: UserRole = 'Administrator';
 
   const inserted = await db
     .insert(users)

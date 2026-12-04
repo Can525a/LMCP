@@ -15,7 +15,7 @@ export const users = pgTable('users', {
   email: text('email').notNull(),
   username: text('username').notNull(),
   fullName: text('full_name').notNull(),
-  role: text('role').notNull().default('Viewer'), // 'Administrator' | 'Survey Manager' | 'Surveyor' | 'Viewer'
+  role: text('role').notNull().default('Administrator'), // 'Administrator' | 'Survey Manager' | 'Surveyor' | 'Viewer'
   jobTitle: text('job_title').default(''),
   phone: text('phone').default(''),
   department: text('department').default(''),
